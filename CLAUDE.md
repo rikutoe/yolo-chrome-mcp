@@ -8,7 +8,8 @@
 ## Project-specific
 - The WS protocol types are duplicated inline in `server/src/wire.ts` and `extension/src/wire.ts`. If you change one, change both.
 - MV3 service worker recovery uses `chrome.alarms` every minute. Active reconnects back off from 2s to a 60s cap; scheduling lives in `extension/src/reconnect.ts`, with lifecycle integration in `extension/src/background.ts`.
-- After rebuilding the extension, you must click the ↻ reload button on the extension's card in `chrome://extensions` — Chrome does not auto-pick up the new build.
+- To verify an extension or server change in the real Chrome, run `npm run dev:verify` (needs to launch Chrome, so run it outside the sandbox). It builds the dev copy (`extension/dist-dev`, port 8775), loads it into the installed Chrome on a dedicated profile (`~/.yolo-chrome-mcp/dev/profile`), checks Chrome runs that exact build, then runs `scripts/e2e.mjs`. `npm run dev:stop` closes that Chrome. The `mcp__yolo-chrome__*` tools of your own session talk to the user's everyday Chrome (store build, port 8765), not the dev build.
+- For a copy loaded by hand from `extension/dist`: after rebuilding the extension, you must click the ↻ reload button on the extension's card in `chrome://extensions` — Chrome does not auto-pick up the new build.
 - Adding a new tool:
   1. Define the zod schema + stage-tagged description in `server/src/tools.ts`
   2. Implement the handler in `extension/src/handlers.ts`

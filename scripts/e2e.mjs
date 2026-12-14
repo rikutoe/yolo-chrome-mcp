@@ -141,15 +141,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   });
   notify("notifications/initialized");
 
-  // 2. tools/list — verify all 17 tools registered
+  // 2. tools/list — verify every tool is registered
   const toolsList = await step("tools/list", async () => {
     const r = await rpc("tools/list");
     const names = r.result.tools.map((t) => t.name).sort();
     const expected = [
-      "click", "closeTab", "createTab", "evalJs", "getConsoleLogs",
+      "click", "clickByLabel", "closeTab", "createTab", "evalJs", "getConsoleLogs",
       "getInteractables", "getNetworkActivity", "getNetworkRequest",
       "getPageText", "getSourceAt", "getStorage", "getTabInfo",
-      "listTabs", "navigate", "screenshot", "scroll", "setSafetyMode",
+      "listTabs", "navigate", "reloadSelf", "screenshot", "scroll", "setSafetyMode",
       "type", "waitForStable",
     ];
     const missing = expected.filter((n) => !names.includes(n));
@@ -392,10 +392,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     });
   }
 
-  // 14. Negative: unknown stableId
+  // 14. Negative: a stableId whose node does not exist
   await expectFail("click (unknown stableId)", () =>
     callTool("click", { tabId, stableId: "n999999" })
-  , "Unknown stableId");
+  , "No node found");
 
   // 15. scroll: by, to, and missing
   await step("scroll by", async () => {
