@@ -170,7 +170,7 @@ async function getAccountEmail(): Promise<string> {
 async function sendHello() {
   const label = await getAccountEmail();
   try {
-    socket?.send(JSON.stringify({ type: "hello", label, pin: pinned }));
+    socket?.send(JSON.stringify({ type: "hello", label, pin: pinned, lean: true }));
   } catch {}
 }
 

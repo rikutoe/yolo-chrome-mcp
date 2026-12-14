@@ -36,6 +36,10 @@ export class ExtensionBridge {
   private extLabel: string | null = null;
   /** When true, the current holder is pinned and refuses non-pin takeovers. */
   private extPinned = false;
+  /** Whether the connected extension has the lean handlers (older builds do not). */
+  private extLean: boolean | null = null;
+  /** Called when the answer of supportsLean() changes. */
+  onLeanSupportChange: (() => void) | null = null;
   private siblingWss: WebSocketServer | null = null;
   /** secondaryConnId → its socket */
   private siblingSockets = new Map<string, WebSocket>();
@@ -50,6 +54,7 @@ export class ExtensionBridge {
   private siblingClientReady: Promise<void> | null = null;
   /** Profile label learned from the primary (secondary doesn't own the socket). */
   private cachedLabel: string | null = null;
+  private cachedLean: boolean | null = null;
 
   // Shared state: pending local calls (only used in primary).
   private pending = new Map<string, Pending>();
@@ -120,6 +125,7 @@ export class ExtensionBridge {
           this.extSocket = null;
           this.extLabel = null;
           this.extPinned = false;
+          this.extLean = null;
           this.broadcastLabel();
           this.failAllPending(new Error("extension disconnected"));
         }
@@ -135,7 +141,7 @@ export class ExtensionBridge {
    * connection. A pinned holder refuses any non-pin claim; a pin claim
    * overrides anything (including another pin).
    */
-  private handleHello(ws: WebSocket, pin: boolean, label: string): void {
+  private handleHello(ws: WebSocket, pin: boolean, label: string, lean: boolean): void {
     const holder = this.extSocket;
     const holderActive =
       !!holder && holder !== ws && holder.readyState === WebSocket.OPEN;
@@ -166,7 +172,10 @@ export class ExtensionBridge {
     this.extSocket = ws;
     this.extLabel = label;
     this.extPinned = pin;
+    const changed = this.extLean !== lean;
+    this.extLean = lean;
     this.broadcastLabel();
+    if (changed) this.onLeanSupportChange?.();
   }
 
   private startSiblingServer(): void {
@@ -176,7 +185,7 @@ export class ExtensionBridge {
       this.siblingSockets.set(connId, ws);
       // Catch the new secondary up on the current profile label.
       try {
-        ws.send(JSON.stringify({ type: "label", label: this.extLabel ?? "" }));
+        ws.send(JSON.stringify({ type: "label", label: this.extLabel ?? "", lean: this.extLean }));
       } catch {}
       ws.on("message", (raw) => this.onSiblingMessage(connId, String(raw)));
       ws.on("close", () => {
@@ -288,7 +297,7 @@ export class ExtensionBridge {
       return;
     }
     if (msg.type === "hello") {
-      this.handleHello(ws, !!msg.pin, msg.label ?? "");
+      this.handleHello(ws, !!msg.pin, msg.label ?? "", msg.lean === true);
       return;
     }
     if (msg.type === "pin") {
@@ -379,6 +388,10 @@ export class ExtensionBridge {
     }
     if (msg?.type === "label") {
       this.cachedLabel = msg.label ?? "";
+      const lean = typeof msg.lean === "boolean" ? msg.lean : null;
+      const changed = this.cachedLean !== lean;
+      this.cachedLean = lean;
+      if (changed) this.onLeanSupportChange?.();
       return;
     }
     if (msg?.type !== "rpc-result") return;
@@ -406,8 +419,23 @@ export class ExtensionBridge {
     return null;
   }
 
+  /**
+   * Whether the connected extension can run the lean tools. null = not known
+   * yet (no extension connected). An extension released before the lean tools
+   * does not say so in its hello and counts as false.
+   */
+  supportsLean(): boolean | null {
+    if (this.role === "primary") {
+      return this.extSocket?.readyState === WebSocket.OPEN ? this.extLean : null;
+    }
+    if (this.role === "secondary") {
+      return this.siblingClient?.readyState === WebSocket.OPEN ? this.cachedLean : null;
+    }
+    return null;
+  }
+
   private broadcastLabel(): void {
-    const payload = JSON.stringify({ type: "label", label: this.extLabel ?? "" });
+    const payload = JSON.stringify({ type: "label", label: this.extLabel ?? "", lean: this.extLean });
     for (const [, sock] of this.siblingSockets) {
       if (sock.readyState === WebSocket.OPEN) {
         try {

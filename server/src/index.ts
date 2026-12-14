@@ -7,7 +7,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { zodToJsonSchema } from "./zodToJsonSchema.js";
 import { ExtensionBridge } from "./bridge.js";
-import { tools as classicTools } from "./tools.js";
+import { tools as classicTools, type ToolDef } from "./tools.js";
 import { leanInstructions, leanTools } from "./toolsLean.js";
 import { runInstall, runUninstallRouting } from "./install.js";
 
@@ -42,8 +42,9 @@ Env:
   YOLO_WS_PORT               WebSocket port the extension connects to (default 8765).
   YOLO_SIBLING_PORT          IPC port secondary MCP servers use to relay through
                              the primary (default YOLO_WS_PORT+1 = 8766).
-  YOLO_TOOLSET               'lean' (default: read / act, compact results) or 'classic'
-                             (the original one-action-per-call tools).
+  YOLO_TOOLSET               'lean' (read / act, compact results) or 'classic' (the original
+                             one-action-per-call tools). Unset: lean, or classic while the
+                             installed extension predates the lean tools.
   YOLO_CHROME_LANG           Force routing-rule language (e.g. 'ja' or 'en'). Falls back to LANG.
 `);
   process.exit(0);
@@ -65,8 +66,14 @@ const bridge = new ExtensionBridge(WS_PORT, SIBLING_PORT);
 
 // Which tool surface to expose. "lean" is two main tools (read / act) with
 // compact text results; "classic" is the original one-action-per-call set.
-const LEAN = process.env.YOLO_TOOLSET !== "classic";
-const tools = LEAN ? leanTools : classicTools;
+// YOLO_TOOLSET pins one. Unset, the server offers lean, except while the
+// connected extension is a build from before the lean tools existed: the npm
+// package updates at once and the store extension only after review, so for a
+// while the two do not match. Then it offers classic and switches when the
+// extension updates.
+const FORCED = process.env.YOLO_TOOLSET === "classic" || process.env.YOLO_TOOLSET === "lean" ? process.env.YOLO_TOOLSET : null;
+const leanNow = () => (FORCED ? FORCED === "lean" : bridge.supportsLean() !== false);
+const isLean = (tool: ToolDef) => leanTools.includes(tool);
 
 const classicInstructions = `
 yolo-chrome-mcp lets you observe and control any open Chrome tab.
@@ -99,24 +106,39 @@ ask the user to open chrome://extensions, ensure 'yolo-chrome-mcp' is enabled, a
 
 const server = new Server(
   { name: "yolo-chrome-mcp", version: "0.1.0" },
-  { capabilities: { tools: {} }, instructions: LEAN ? leanInstructions : classicInstructions }
+  {
+    capabilities: { tools: { listChanged: true } },
+    instructions: FORCED === "classic" ? classicInstructions : leanInstructions,
+  }
 );
+bridge.onLeanSupportChange = () => void server.sendToolListChanged().catch(() => {});
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: tools.map((t) => ({
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  // Give a starting extension a moment to say which build it is.
+  for (let i = 0; !FORCED && bridge.supportsLean() === null && i < 15; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return listTools();
+});
+
+const listTools = () => ({
+  tools: (leanNow() ? leanTools : classicTools).map((t) => ({
     name: t.name,
     description: t.description,
     inputSchema: zodToJsonSchema(t.inputSchema),
   })),
-}));
+});
 
 // Latency is attached to every successful response so the AI can see, per tool call,
 // how long the round-trip actually took. `YOLO_PERF=0` opts out.
-const PERF_ON = process.env.YOLO_PERF !== "0" && !LEAN;
+const PERF_ON = process.env.YOLO_PERF !== "0";
 let lastProfileTag: string | null = null;
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
-  const tool = tools.find((t) => t.name === req.params.name);
+  // Look in the offered set first; a client holding the other set's list
+  // (the extension updated mid-session) can still call what it was shown.
+  const [first, second] = leanNow() ? [leanTools, classicTools] : [classicTools, leanTools];
+  const tool = first.find((t) => t.name === req.params.name) ?? second.find((t) => t.name === req.params.name);
   if (!tool) throw new Error(`Unknown tool: ${req.params.name}`);
   const parsed = tool.inputSchema.safeParse(req.params.arguments ?? {});
   if (!parsed.success) {
@@ -131,7 +153,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const label = bridge.getProfileLabel();
     const profileTag =
       label !== null ? `[profile] ${label || "(名前未設定)"}` : null;
-    if (LEAN && tool.name !== "screenshot") {
+    if (isLean(tool) && tool.name !== "screenshot") {
       // Compact text, and the profile only when it is news: these lines are
       // re-read by the model on every later turn.
       const content: any[] = [
@@ -155,7 +177,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           mimeType: result.mimeType ?? "image/jpeg",
         },
       ];
-      if (PERF_ON) {
+      if (PERF_ON && !isLean(tool)) {
         content.push({ type: "text", text: `[perf] ${tool.name} ${durationMs}ms` });
       }
       if (profileTag) content.push({ type: "text", text: profileTag });
@@ -175,7 +197,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     return { content };
   } catch (err: any) {
     // New server, extension not yet updated: say what to do instead of "unknown method".
-    if (LEAN && /unknown method: (read|act|openTab)/.test(err?.message ?? "")) {
+    if (isLean(tool) && /unknown method: (read|act|openTab)/.test(err?.message ?? "")) {
       err = new Error(
         "The installed Chrome extension is older than this server and does not have the read/act tools yet. " +
           "Update it (chrome://extensions → Update), or start the server with YOLO_TOOLSET=classic."
