@@ -17,6 +17,8 @@
     "build:all": "npm run build && npm run build:mcpb",
     "release:dryrun": "npm run build:all && cd server && npm pack --dry-run",
     "verify:install": "npm run build:server && node scripts/verify-fresh-install.mjs",
+    "dev:verify": "node scripts/dev-verify.mjs",
+    "dev:stop": "node scripts/dev-verify.mjs --stop",
     "start": "node server/dist/index.js",
     "dev:server": "npm run dev -w server"
   }

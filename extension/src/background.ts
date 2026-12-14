@@ -1,8 +1,9 @@
 import type { RpcResponse } from "./wire.js";
 import * as h from "./handlers.js";
 import { ReconnectScheduler } from "./reconnect.js";
+import { BUILD_ID, WS_PORT } from "./buildInfo.js";
 
-const WS_URL = "ws://127.0.0.1:8765/";
+const WS_URL = `ws://127.0.0.1:${WS_PORT}/`;
 let socket: WebSocket | null = null;
 // True when another Chrome profile has taken over the single MCP connection.
 // While suppressed we stop auto-reconnecting (otherwise the two profiles fight
@@ -247,6 +248,7 @@ chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
           suppressed,
           pinned,
           email,
+          buildId: BUILD_ID,
         });
       });
     return true;
