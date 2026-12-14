@@ -6,7 +6,8 @@ import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 // stamps it with a build id so a verifier can prove which build Chrome is running.
 const dev = process.env.YOLO_DEV === "1";
 const outdir = dev ? "dist-dev" : "dist";
-const wsPort = dev ? Number(process.env.YOLO_DEV_WS_PORT ?? 8775) : 8765;
+// Release builds keep the default port from src/buildInfo.ts.
+const devWsPort = Number(process.env.YOLO_DEV_WS_PORT ?? 8775);
 const buildId = new Date().toISOString();
 
 await rm(outdir, { recursive: true, force: true });
@@ -23,7 +24,7 @@ await build({
   target: "es2022",
   outdir,
   define: dev
-    ? { __YOLO_WS_PORT__: String(wsPort), __YOLO_BUILD_ID__: JSON.stringify(buildId) }
+    ? { __YOLO_WS_PORT__: String(devWsPort), __YOLO_BUILD_ID__: JSON.stringify(buildId) }
     : {},
   platform: "browser",
   sourcemap: false,
@@ -39,7 +40,7 @@ if (dev) {
   // build.json is what the verifier expects; build.html asks the *running*
   // service worker for its build id, since files on disk are always fresh and
   // prove nothing about what Chrome has loaded.
-  await writeFile(`${outdir}/build.json`, JSON.stringify({ buildId, wsPort }));
+  await writeFile(`${outdir}/build.json`, JSON.stringify({ buildId }));
   await writeFile(`${outdir}/build.html`, `<script src="build-info.js"></script>`);
   await writeFile(
     `${outdir}/build-info.js`,

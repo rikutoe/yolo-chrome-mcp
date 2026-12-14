@@ -8,6 +8,7 @@
 // a detached keeper process (this file run with --keeper) owns the pipe for as
 // long as the dev Chrome runs.
 import { spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,9 +21,6 @@ const CHROME =
 const DEV_DIR = process.env.YOLO_DEV_DIR ?? join(homedir(), ".yolo-chrome-mcp", "dev");
 const PROFILE = join(DEV_DIR, "profile");
 const STATE = join(DEV_DIR, "state.json");
-const BASE_ARGS = [`--user-data-dir=${PROFILE}`, "--no-first-run", "--no-default-browser-check"];
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function readState() {
   try {
@@ -53,9 +51,10 @@ async function waitForExit(pid, timeoutMs = 10000) {
   if (isAlive(pid)) throw new Error(`dev Chrome (pid ${pid}) did not exit`);
 }
 
-// Chrome disables unpacked extensions unless the profile has developer mode on.
-// Chrome accepts this preference from a file only while the profile is brand
-// new, so it is seeded when the dev profile is first created.
+// If the extension reloads itself (the reloadSelf tool), Chrome marks an unpacked
+// copy as disabled and remembers that. With developer mode on, a fresh launch
+// loads it again anyway; without it the profile stays broken. Chrome accepts
+// this preference from a file only while the profile is brand new.
 async function seedProfile() {
   const prefs = join(PROFILE, "Default", "Preferences");
   if (existsSync(prefs)) return;
@@ -70,7 +69,9 @@ async function runKeeper(extensionPath) {
   const child = spawn(
     CHROME,
     [
-      ...BASE_ARGS,
+      `--user-data-dir=${PROFILE}`,
+      "--no-first-run",
+      "--no-default-browser-check",
       "--remote-debugging-pipe",
       "--enable-unsafe-extension-debugging",
       "https://example.com",
@@ -102,21 +103,20 @@ async function runKeeper(extensionPath) {
     });
 
   // Loading the same path again replaces the running copy with what is on disk.
+  // A failed load closes Chrome, so the next run starts from a clean launch.
   let loads = 0;
   const load = async () => {
-    const { id } = await call("Extensions.loadUnpacked", { path: extensionPath });
-    loads++;
-    await writeState({ pid: child.pid, keeperPid: process.pid, extensionId: id, extensionPath, loads });
+    try {
+      const { id } = await call("Extensions.loadUnpacked", { path: extensionPath });
+      loads++;
+      await writeState({ pid: child.pid, keeperPid: process.pid, extensionId: id, extensionPath, loads });
+    } catch (e) {
+      await writeState({ error: e.message });
+      child.kill();
+    }
   };
-  process.on("SIGUSR2", () => void load().catch(() => {}));
-
-  try {
-    await call("Browser.getVersion");
-    await load();
-  } catch (e) {
-    await writeState({ error: e.message });
-    child.kill();
-  }
+  process.on("SIGUSR2", () => void load());
+  await load();
 }
 
 // Make sure the dev Chrome is running with what is currently on disk at
@@ -129,10 +129,7 @@ export async function ensureDevChrome(extensionPath) {
     const reloaded = await waitForState((next) => next.loads > state.loads);
     return { ...reloaded, started: false };
   }
-  if (isAlive(state.pid)) {
-    process.kill(state.pid);
-    await waitForExit(state.pid);
-  }
+  await stopDevChrome();
   await writeState({});
   spawn(process.execPath, [fileURLToPath(import.meta.url), "--keeper", extensionPath], {
     stdio: "ignore",
