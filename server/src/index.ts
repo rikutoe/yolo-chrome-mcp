@@ -7,7 +7,8 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { zodToJsonSchema } from "./zodToJsonSchema.js";
 import { ExtensionBridge } from "./bridge.js";
-import { tools } from "./tools.js";
+import { tools as classicTools } from "./tools.js";
+import { leanInstructions, leanTools } from "./toolsLean.js";
 import { runInstall, runUninstallRouting } from "./install.js";
 
 // Subcommands
@@ -41,6 +42,8 @@ Env:
   YOLO_WS_PORT               WebSocket port the extension connects to (default 8765).
   YOLO_SIBLING_PORT          IPC port secondary MCP servers use to relay through
                              the primary (default YOLO_WS_PORT+1 = 8766).
+  YOLO_TOOLSET               'lean' (default: read / act, compact results) or 'classic'
+                             (the original one-action-per-call tools).
   YOLO_CHROME_LANG           Force routing-rule language (e.g. 'ja' or 'en'). Falls back to LANG.
 `);
   process.exit(0);
@@ -60,7 +63,12 @@ const WS_PORT = Number(process.env.YOLO_WS_PORT ?? 8765);
 const SIBLING_PORT = Number(process.env.YOLO_SIBLING_PORT ?? WS_PORT + 1);
 const bridge = new ExtensionBridge(WS_PORT, SIBLING_PORT);
 
-const instructions = `
+// Which tool surface to expose. "lean" is two main tools (read / act) with
+// compact text results; "classic" is the original one-action-per-call set.
+const LEAN = process.env.YOLO_TOOLSET !== "classic";
+const tools = LEAN ? leanTools : classicTools;
+
+const classicInstructions = `
 yolo-chrome-mcp lets you observe and control any open Chrome tab.
 
 For Chrome operations always prefer this server's tools (mcp__yolo-chrome__*).
@@ -91,7 +99,7 @@ ask the user to open chrome://extensions, ensure 'yolo-chrome-mcp' is enabled, a
 
 const server = new Server(
   { name: "yolo-chrome-mcp", version: "0.1.0" },
-  { capabilities: { tools: {} }, instructions }
+  { capabilities: { tools: {} }, instructions: LEAN ? leanInstructions : classicInstructions }
 );
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -104,7 +112,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 
 // Latency is attached to every successful response so the AI can see, per tool call,
 // how long the round-trip actually took. `YOLO_PERF=0` opts out.
-const PERF_ON = process.env.YOLO_PERF !== "0";
+const PERF_ON = process.env.YOLO_PERF !== "0" && !LEAN;
+let lastProfileTag: string | null = null;
 
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const tool = tools.find((t) => t.name === req.params.name);
@@ -122,6 +131,16 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const label = bridge.getProfileLabel();
     const profileTag =
       label !== null ? `[profile] ${label || "(名前未設定)"}` : null;
+    if (LEAN && tool.name !== "screenshot") {
+      // Compact text, and the profile only when it is news: these lines are
+      // re-read by the model on every later turn.
+      const content: any[] = [
+        { type: "text", text: typeof result === "string" ? result : JSON.stringify(result) },
+      ];
+      if (profileTag && profileTag !== lastProfileTag) content.push({ type: "text", text: profileTag });
+      lastProfileTag = profileTag;
+      return { content };
+    }
     // Screenshot returns image; wrap in MCP content shape.
     if (
       tool.name === "screenshot" &&
@@ -155,6 +174,13 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     if (profileTag) content.push({ type: "text", text: profileTag });
     return { content };
   } catch (err: any) {
+    // New server, extension not yet updated: say what to do instead of "unknown method".
+    if (LEAN && /unknown method: (read|act|openTab)/.test(err?.message ?? "")) {
+      err = new Error(
+        "The installed Chrome extension is older than this server and does not have the read/act tools yet. " +
+          "Update it (chrome://extensions → Update), or start the server with YOLO_TOOLSET=classic."
+      );
+    }
     const durationMs = Date.now() - t0;
     const perfTag = PERF_ON ? ` [${durationMs}ms]` : "";
     return {

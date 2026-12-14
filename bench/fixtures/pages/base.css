@@ -1,0 +1,47 @@
+/* Shared styling for the benchmark fixture sites. */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; color: #1f2430; background: #f5f6f8; }
+a { color: #2457c5; }
+h1 { font-size: 26px; margin: 24px 0 12px; }
+h2 { font-size: 19px; margin: 8px 0 16px; }
+.topbar { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: #fff; border-bottom: 1px solid #dfe2e8; }
+.topbar .brand { font-weight: 700; font-size: 18px; color: #1f2430; text-decoration: none; }
+.topbar nav { display: flex; gap: 16px; margin-left: auto; }
+.topbar nav a { color: #4a5262; text-decoration: none; }
+.container { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; }
+.container.narrow { max-width: 720px; }
+.card { background: #fff; border: 1px solid #dfe2e8; border-radius: 8px; padding: 20px 24px; }
+.field { margin-bottom: 16px; }
+.field > label, .field > .label, fieldset > legend { display: block; font-weight: 600; margin-bottom: 4px; }
+.req { color: #c0392b; }
+.hint { color: #6b7280; font-size: 13px; margin: 2px 0 0; }
+input[type=text], input[type=email], input[type=tel], input[type=date], input[type=number], input[type=search], input:not([type]), select, textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid #c4c9d4; border-radius: 6px; font: inherit; background: #fff;
+}
+textarea { min-height: 96px; resize: vertical; }
+input[aria-invalid=true], select[aria-invalid=true], textarea[aria-invalid=true], .combo-trigger[aria-invalid=true] { border-color: #c0392b; }
+fieldset { border: 0; padding: 0; margin: 0 0 16px; }
+.radio, .check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 16px 4px 0; font-weight: 400; }
+.check-list .check { display: flex; }
+.error { color: #c0392b; font-size: 13px; margin: 4px 0 0; min-height: 0; }
+.error:empty { display: none; }
+.error-summary { border: 1px solid #c0392b; background: #fdf0ef; color: #8e2a20; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; }
+.btn { display: inline-block; padding: 9px 18px; border-radius: 6px; border: 1px solid transparent; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+.btn.primary { background: #2457c5; color: #fff; }
+.btn.secondary { background: #fff; color: #1f2430; border-color: #c4c9d4; }
+.btn.danger { background: #fff; color: #c0392b; border-color: #e3b1ab; }
+.btn:disabled { opacity: .55; cursor: default; }
+.actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px; }
+.busy { position: fixed; inset: 0; background: rgba(255,255,255,.7); display: flex; align-items: center; justify-content: center; gap: 12px; font-weight: 600; z-index: 50; }
+.busy[hidden] { display: none; }
+.spinner { width: 28px; height: 28px; border: 3px solid #c4c9d4; border-top-color: #2457c5; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #eef0f4; color: #4a5262; }
+.badge.green { background: #e3f5e9; color: #1d7a3e; }
+.badge.red { background: #fdecea; color: #a62b20; }
+.badge.amber { background: #fff4dc; color: #8a5a00; }
+.badge.blue { background: #e7efff; color: #2457c5; }
+.flash { border-radius: 6px; padding: 10px 14px; margin: 16px 0; background: #e3f5e9; color: #1d7a3e; border: 1px solid #b6e2c4; }
+.muted { color: #6b7280; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

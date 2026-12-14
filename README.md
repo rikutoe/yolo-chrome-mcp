@@ -53,23 +53,36 @@ The Chrome extension stays alive in your real Chrome profile. The MCP server is 
 
 ## Tools
 
-| Tool | Stage | Purpose |
-|---|---|---|
-| `listTabs` | 1 | All open tabs |
-| `getTabInfo` | 1 | One tab's metadata |
-| `screenshot` | 2 | Viewport screenshot (fullPage opt-in) |
-| `getPageText` | 2 | Visible text, paginated |
-| `getInteractables` | 3 | Clickable elements via a11y tree |
-| `getConsoleLogs` | 4 | Filtered console buffer |
-| `getNetworkActivity` | 4 | Filtered network summary |
-| `getNetworkRequest` | 4 | One request, full details |
-| `getStorage` | 4 | cookie / localStorage / sessionStorage |
-| `getSourceAt` | 5 | JS source ±N lines |
-| `click` / `type` / `scroll` | — | UI actions by stableId |
-| `navigate` | — | Same-tab navigation |
-| `evalJs` | — | Last-resort JS eval |
-| `waitForStable` | — | Wait for network-idle |
-| `setSafetyMode` | — | `always` / `dangerous-only` / `off` |
+Two tools carry almost every task. Results are compact text, and one `act`
+call can do a whole form.
+
+| Tool | Purpose |
+|---|---|
+| `listTabs` / `openTab` / `closeTab` | Find, open and close tabs |
+| `read` | The page's interactive elements as `ref kind "name" state`, or its visible text. `find` searches large pages |
+| `act` | Run several steps in one call (`click`, `set`, `press`, `wait`, `navigate`, `scroll`) and get back what changed |
+| `screenshot` | Viewport screenshot (fullPage opt-in) |
+| `evalJs` | Last-resort JS eval |
+| `getConsoleLogs` / `getNetworkActivity` / `getNetworkRequest` / `getStorage` / `getSourceAt` | Debugging a page |
+| `setSafetyMode` | `always` / `dangerous-only` / `off` |
+
+```jsonc
+// act: fill a form and move on, in one round trip
+{ "tabId": 123, "steps": [
+  { "set": "Full name", "to": "Aiko Tanaka" },
+  { "set": "Prefecture", "to": "Kanagawa" },   // native <select>: option text
+  { "set": "I agree", "to": true },            // checkbox / radio
+  { "click": "Next" }
+] }
+```
+
+Targets are a ref from the latest result (`e12`) or the element's visible
+text. A link that would open a new tab is opened in the background, so Chrome
+does not jump in front of the app you are working in.
+
+The original one-action-per-call tools (`getInteractables`, `click`, `type`,
+`navigate`, ...) are still available with `YOLO_TOOLSET=classic`.
+`bench/README.md` describes the benchmark both sets are measured with.
 
 ## Safety overlay
 

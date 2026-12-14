@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apply · Northwind Cloud</title>
+<link rel="stylesheet" href="/static/base.css">
+<style>
+  .steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 20px; counter-reset: s; }
+  .steps li { flex: 1; padding: 8px 10px; border-bottom: 3px solid #dfe2e8; color: #6b7280; counter-increment: s; }
+  .steps li::before { content: counter(s) ". "; }
+  .steps li.current { border-color: #2457c5; color: #1f2430; font-weight: 600; }
+  .steps li.done { border-color: #8fb0ec; }
+  .combo { position: relative; }
+  .combo-trigger { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border: 1px solid #c4c9d4; border-radius: 6px; background: #fff; cursor: pointer; }
+  .combo-value.placeholder { color: #8a909c; }
+  .combo-pop { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid #c4c9d4; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,.12); padding: 8px; }
+  .combo-pop ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
+  .combo-pop li { padding: 6px 8px; border-radius: 4px; cursor: pointer; }
+  .combo-pop li:hover, .combo-pop li.active { background: #eef3ff; }
+  .combo-pop li[aria-selected=true] { font-weight: 600; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  #review { display: grid; grid-template-columns: 220px 1fr; gap: 6px 16px; margin: 0 0 20px; }
+  #review dt { color: #6b7280; }
+  #review dd { margin: 0; white-space: pre-wrap; }
+  #confirmation-code { font-size: 22px; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="/wizard" class="brand">Northwind Cloud</a>
+  <nav><a href="#pricing">Pricing</a><a href="#docs">Docs</a><a href="#signin">Sign in</a></nav>
+</header>
+<main class="container narrow">
+  <h1>Apply for Northwind Cloud</h1>
+  <ol class="steps" aria-label="Application progress">
+    <li data-step="1" class="current">Applicant</li>
+    <li data-step="2">Organization</li>
+    <li data-step="3">Review</li>
+  </ol>
+  <div id="error-summary" class="error-summary" role="alert" tabindex="-1" hidden></div>
+
+  <form id="app-form" class="card" novalidate>
+    <section class="step" data-step="1">
+      <h2>Step 1 of 3: Applicant details</h2>
+      <div class="field">
+        <label for="fullName">Full name <span class="req">*</span></label>
+        <input type="text" id="fullName" name="fullName" autocomplete="name">
+        <p class="error" id="fullName-error"></p>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="email">Email address <span class="req">*</span></label>
+          <input type="email" id="email" name="email" autocomplete="email">
+          <p class="error" id="email-error"></p>
+        </div>
+        <div class="field">
+          <label for="phone">Phone number <span class="req">*</span></label>
+          <input type="tel" id="phone" name="phone" autocomplete="tel">
+          <p class="hint">Domestic format, e.g. 03-1234-5678</p>
+          <p class="error" id="phone-error"></p>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="dateOfBirth">Date of birth <span class="req">*</span></label>
+          <input type="date" id="dateOfBirth" name="dateOfBirth" min="1900-01-01" max="2008-12-14">
+          <p class="error" id="dateOfBirth-error"></p>
+        </div>
+        <div class="field">
+          <label for="prefecture">Prefecture <span class="req">*</span></label>
+          <select id="prefecture" name="prefecture">
+            <option value="">Select a prefecture…</option>
+<!--PREFECTURE_OPTIONS-->
+          </select>
+          <p class="error" id="prefecture-error"></p>
+        </div>
+      </div>
+      <fieldset id="plan-group">
+        <legend>Plan <span class="req">*</span></legend>
+<!--PLAN_RADIOS-->
+        <p class="error" id="plan-error"></p>
+      </fieldset>
+    </section>
+
+    <section class="step" data-step="2" hidden>
+      <h2>Step 2 of 3: Your organization</h2>
+      <div class="field">
+        <span class="label" id="industry-label">Industry <span class="req">*</span></span>
+        <div class="combo" id="industry-combo">
+          <div class="combo-trigger" id="industry-trigger" tabindex="0" role="combobox"
+               aria-labelledby="industry-label" aria-haspopup="listbox" aria-expanded="false" aria-controls="industry-listbox">
+            <span class="combo-value placeholder">Select an industry…</span><span aria-hidden="true">▾</span>
+          </div>
+          <div class="combo-pop" hidden>
+            <input type="text" class="combo-filter" placeholder="Type to filter…" aria-label="Filter industries" autocomplete="off">
+            <ul role="listbox" id="industry-listbox" aria-labelledby="industry-label"></ul>
+            <p class="muted combo-empty" hidden>No matching industries</p>
+          </div>
+          <input type="hidden" id="industry" name="industry">
+        </div>
+        <p class="error" id="industry-error"></p>
+      </div>
+      <div class="field">
+        <label for="teamSize">Team size <span class="req">*</span></label>
+        <input type="number" id="teamSize" name="teamSize" min="1" step="1" inputmode="numeric">
+        <p class="hint">Number of people who will use Northwind Cloud.</p>
+        <p class="error" id="teamSize-error"></p>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="onBehalfOfCompany" name="onBehalfOfCompany"> I am applying on behalf of a company</label>
+      </div>
+      <div id="company-fields" class="grid2" hidden>
+        <div class="field">
+          <label for="companyName">Company name <span class="req">*</span></label>
+          <input type="text" id="companyName" name="companyName" autocomplete="organization">
+          <p class="error" id="companyName-error"></p>
+        </div>
+        <div class="field">
+          <label for="department">Department <span class="req">*</span></label>
+          <input type="text" id="department" name="department">
+          <p class="error" id="department-error"></p>
+        </div>
+      </div>
+      <fieldset class="check-list" id="interests-group">
+        <legend>Areas of interest <span class="req">*</span></legend>
+<!--INTEREST_CHECKBOXES-->
+        <p class="error" id="interests-error"></p>
+      </fieldset>
+      <div class="field">
+        <label for="goals">What do you want to achieve with Northwind Cloud? <span class="req">*</span></label>
+        <textarea id="goals" name="goals" rows="4"></textarea>
+        <p class="error" id="goals-error"></p>
+      </div>
+      <div class="field">
+        <input type="text" id="ref" name="referralCode" placeholder="Referral code (optional)">
+      </div>
+    </section>
+
+    <section class="step" data-step="3" hidden>
+      <h2>Step 3 of 3: Review and submit</h2>
+      <dl id="review"></dl>
+      <div class="field">
+        <label class="check"><input type="checkbox" id="agreeTerms" name="agreeTerms"> I agree to the <a href="#terms">Terms of Service</a> and <a href="#privacy">Privacy Policy</a></label>
+        <p class="error" id="agreeTerms-error"></p>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button type="button" id="back" class="btn secondary" hidden>Back</button>
+      <button type="button" id="next" class="btn primary">Next</button>
+      <button type="submit" id="submit" class="btn primary" hidden>Submit application</button>
+    </div>
+  </form>
+
+  <section id="success" class="card" hidden>
+    <h2>Application received</h2>
+    <p>Thank you. Your confirmation code is <strong id="confirmation-code"></strong></p>
+    <p class="muted">Keep this code for your records. Our team will contact you within two business days.</p>
+  </section>
+</main>
+<div id="busy" class="busy" role="status" aria-live="polite" hidden><div class="spinner"></div><span>Saving…</span></div>
+<script id="industries-data" type="application/json"><!--INDUSTRIES_JSON--></script>
+<script type="module" src="/static/wizard.js"></script>
+</body>
+</html>

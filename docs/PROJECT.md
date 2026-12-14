@@ -9,7 +9,7 @@ An MCP server that lets an AI see, touch, and debug **any tab in the Chrome you'
 Existing Chrome MCPs each have gaps: read-only, can't carry over login state, or expose only fragments of console/network. None of them satisfy "let Claude look at this tab I'm on and operate it."
 
 ### Goal
-- 22 tools work against a real Chrome tab from Claude Code ✅
+- Tools work against a real Chrome tab from Claude Code ✅ (lean surface: 14 tools; classic: 21)
 - Destructive actions are gated by an in-tab confirmation overlay ✅
 - Four distribution channels (npm/npx, MCPB, GitHub Release zip, Chrome Web Store) are operational ✅
 - Published on npm — `claude mcp add yolo-chrome -- npx -y yolo-chrome-mcp@latest` works ✅
@@ -25,6 +25,7 @@ Existing Chrome MCPs each have gaps: read-only, can't carry over login state, or
 - **Phase 4: Adoption and improvement** ← current (perf + Web Component reliability)
 
 ## Next
+- [ ] Decide whether `lean` ships as the default tool surface (it is the default on this branch; classic is one env var away)
 - [ ] Verify the Web-Component monetization flow in the wild → [detail](tasks/web-component-click-reliability.md)
 
 ## Architecture
@@ -40,7 +41,8 @@ Claude ⇄ stdio ⇄ MCP server (Node)  ⇄ ws://127.0.0.1:8765 ⇄ Chrome exten
 server/                Node + TypeScript MCP server
   src/index.ts         Entry + CLI subcommands (install/--version/--help)
   src/bridge.ts        Single-client WS hub to the extension
-  src/tools.ts         22 tool definitions (zod schemas)
+  src/toolsLean.ts     Default tool surface: read / act / openTab + debug tools, terse descriptions
+  src/tools.ts         Classic one-action-per-call tools (YOLO_TOOLSET=classic)
   src/install.ts       `npx yolo-chrome-mcp install` helper
   src/zodToJsonSchema.ts  Minimal converter (no extra dep)
   prepack.mjs          Copies ../extension/dist into ./extension before publish
@@ -51,7 +53,12 @@ extension/             MV3 Chrome extension
   src/reconnect.ts     Deduplicated reconnect scheduling + capped backoff
   src/cdp.ts           Thin chrome.debugger wrapper
   src/session.ts       Per-tab CDP attach + console/network ring buffers
-  src/handlers.ts      Handler implementations for all 22 tools
+  src/handlers.ts      Handler implementations for the classic tools
+  src/lean/act.ts      read / act / openTab: step runner, settle logic, trusted vs in-page input
+  src/lean/pageRead.ts Injected into the page: element refs, element list, text, "what changed"
+  src/lean/pageAgent.ts Injected into the page: resolve targets, set fields, in-page click / key
+  src/newTab.ts        Keeps Chrome behind the user's app: new-tab links open in the background,
+                       controls that open OS UI (native select, file chooser) are not pressed
   src/safety.ts        Risky-action classifier (money labels / account-destructive / password forms / cc & password input)
   src/overlay.ts       In-tab confirmation overlay (Shadow DOM)
   src/overlayBridge.ts Injects overlay.js then round-trips a yes/no message
@@ -63,7 +70,11 @@ shared/                Wire protocol types (unused at the moment; types are inli
 
 mcpb/manifest.json     Manifest for the Claude Desktop MCPB bundle
 scripts/build-mcpb.mjs Produces build/yolo-chrome-mcp-*.mcpb
-scripts/e2e.mjs        Stdio E2E driver that exercises every tool
+scripts/e2e.mjs        Stdio E2E driver that exercises every classic tool
+scripts/e2e-lean.mjs   E2E for read / act against the local fixture form
+scripts/focus-check.mjs  Proves no operation switches the user to Chrome or raises its window (macOS)
+bench/                 Agent benchmark: a real model runs fixed tasks; time, tokens, cost, success
+                       (run.mjs, report.mjs, trace.mjs, fixtures/, scenarios/). See bench/README.md
 scripts/dev-verify.mjs `npm run dev:verify`: build → load into the dev Chrome →
                        confirm the running build id → run e2e.mjs
 scripts/dev/           Dev Chrome launcher (chrome.mjs) + stdio MCP client
@@ -73,6 +84,9 @@ scripts/bench-flow.mjs Performance bench: browse → scroll → click → form-f
 ```
 
 ### Key data shapes
+- **ref** (lean): `e12`-style id printed by `read` / `act`. The letter changes with every document loaded in the tab, so a ref from an earlier page is rejected instead of hitting a different element. A ref whose node was re-rendered is found again by its kind + name when exactly one element matches.
+- **act step** (lean): one of `{click}`, `{set, to}`, `{press}`, `{wait}`, `{navigate}`, `{scroll}`. `{fill, value}` and the mistaken `{click, fill}` / `{click, value}` are read as `{set, to}`; any other step naming two actions is refused.
+- **act result** (lean): one line per step, then only what changed: the page line if the URL or title changed, new text (as passages, with the unchanged line between two new ones kept), and new or changed element lines.
 - **stableId**: ID returned by `getInteractables`, formatted as `n{backendNodeId}`. Used as the argument to `click` / `type`. AI never deals with coordinates. When the cached nodeMap entry is missing (e.g. another tool internally refreshed `getInteractables`), the backendNodeId is parsed straight from the format so old stableIds keep working — they just fall through to the slow click path.
 - **Interactable nodes** carry AX state flags when truthy/set: `disabled`, `checked` (true/false/"mixed"), `expanded`, `pressed`, `selected`, `required`, `readonly`, `focused`. Read these before reaching for evalJs.
 - **frames array** on every `getInteractables` response: every iframe on the page, including out-of-process cross-origin ones discovered via a DOM scan. Each entry has `accessible: bool` — if false, the content is unreachable by any tool.
@@ -112,3 +126,8 @@ scripts/bench-flow.mjs Performance bench: browse → scroll → click → form-f
 - **D26: .mcpb bundle version is injected from root package.json at build time, not read from the committed manifest** — `mcpb/manifest.json`'s `version` field used to be the source of truth for the Claude Desktop bundle, but it was outside every version-bump path, so it silently drifted (shipped `yolo-chrome-mcp-0.2.4.mcpb` in the v0.2.7 Release while everything else was 0.2.7). `scripts/build-mcpb.mjs` now reads the root `package.json` version and overwrites `manifest.version` in the staged copy, so the committed field is a template that can't cause drift. (2026-06-09)
 - **D27: Connected profile is identified by its signed-in account email, pin overrides focus-follow, popup is i18n'd (en/ja/zh)** — Building on D12 (focus-follow + evicted/suppress), three additions for the multi-Chrome-profile UX. (1) **Identity**: the extension sends its profile's signed-in account email (`chrome.identity.getProfileUserInfo`, `identity`/`identity.email` perms) in the `hello` frame; the server tracks it and `index.ts` appends a `[profile] <email>` sidecar to every tool result so the AI can tell the user which profile it's driving. Chrome exposes no API for the human profile name ("Work"/"Personal"), so email is the identifier. (2) **Pin**: a 📌 toggle in the popup's status row pins the connection to one browser. Arbitration moved server-side — the bridge decides ownership at `hello` time (not eagerly on socket open): a pinned holder refuses non-pin takeovers (`evicted` with `reason:"pinned"` → loser stays dormant, no focus-reclaim), while a pin claim overrides anything. New `pin` wire message toggles state without reconnecting. (3) **i18n**: `extension/src/i18n.ts` is a runtime dictionary (en/ja/zh) shared by popup + overlay; auto-detects from `chrome.i18n.getUILanguage()`, overridable via a popup language selector persisted under `lang`. Chrome's native i18n can't be switched at runtime, hence the custom dict. (2026-06-13)
 - **D28: `npm run dev:verify` loads the current source into the installed Chrome on a dedicated dev profile and proves it before running E2E** — Verifying a change used to need a human to click Load unpacked / ↻, and nothing showed which build Chrome was running (store and local builds share a version). Chrome 158 ignores `--load-extension` and `chrome://extensions` cannot be automated, so a detached keeper process starts Chrome on `~/.yolo-chrome-mcp/dev/profile` with `--remote-debugging-pipe` and calls CDP `Extensions.loadUnpacked`; repeating the call swaps in a new build in place. The dev build (`extension/dist-dev`) connects to port 8775, so the store build in the everyday profile and other Claude sessions on 8765 are untouched. The running service worker reports its bundled build id through `build.html`, and the verifier fails unless it matches the build just produced. Not chosen: `reloadSelf` in the dev profile (Chrome disables a pipe-loaded extension on `chrome.runtime.reload()`, so new builds go in through the pipe; the profile is seeded with developer mode so a relaunch recovers if that ever happens), and loading into the everyday profile (needs a manual Load unpacked and would fight the store build for the single connection). (2026-12-14)
+- **D29: Speed and cost are judged by an agent benchmark, not tool latency** — `scripts/bench-flow.mjs` showed 2.6 s of tool time for a flow, but with a real model the same kind of task took 40+ s, of which about 1 s was inside tools; the rest was model round trips. `bench/` runs a real model (`claude -p`, isolated from user settings) over 12 fixed tasks (3 local fixtures, 9 real sites) plus 5 held-out sites, with a machine oracle per task, arms interleaved, medians over successful runs. Real-site tasks must use the page's own controls; guessing a results URL fails the run. (2026-12-15)
+- **D30: Default tool surface is `lean` (`read` / `act`), classic stays behind `YOLO_TOOLSET=classic`** — `act` runs several steps per call and returns only what changed; `read` lists elements as compact text. Page reading and in-page actions run through `chrome.scripting.executeScript` in the isolated world instead of the AX tree over CDP. Measured against classic on the same model (Sonnet, 5 interleaved reps, 12 tasks): 1.74x faster, 31% of the cost, success 59/59 vs 54/59. With Haiku on lean: 1.52x faster, 3% of the cost, 57/60. Held-out sites (3 reps): 1.61x, 29%, 13/15 vs 11/15. Model swap alone (classic on Haiku, earlier 3-rep run) gave 11% cost at 0.96x speed. The stated target of 2x and 20% together was not reached by any single arm; form-heavy tasks reach 2-3x, short read-only tasks 1.0-1.4x. Limiter: model round trips at about 1.8 s each; lean cuts calls per task from 31 to 9 but adds about 5 s of waiting for pages to settle. (2026-12-15)
+- **D31: Real input events only in the visible tab; in-page gestures elsewhere** — Measured: CDP mouse and key events are not delivered to a tab that is not the visible one in its window (0 events), while `Input.insertText` is. Lean therefore plays the full pointer/mouse/click sequence and key events in-page for hidden tabs (element.click() alone does not open widgets that listen for pointerdown). An automatic "no reaction, retry with the other click" was tried and removed: in a hidden tab rendering is deferred, the retry fired on working clicks and toggled things twice. (2026-12-15)
+- **D32: Chrome must not come in front of the user's app** — Two causes were reproduced and fixed for both tool surfaces: (1) a click that opens a new tab (the link itself, or whatever is actually under the click point, which differs when a stale id is clicked by cached coordinates) activates Chrome; such links are opened by the extension as a background tab. (2) a real click on a native `<select>` raises Chrome's window without switching apps; controls that open OS UI (select popup, file chooser, colour panel) are no longer pressed, and lean sets selects in-page. `scripts/focus-check.mjs` checks 21 operations for both app activation and window-stack movement. Across the final benchmark (about 400 runs) one window raise was recorded, on Mercari, 1.2 s after the last tool call; cause not established. Not covered: a page script that opens a window itself on a real click. (2026-12-15)
+

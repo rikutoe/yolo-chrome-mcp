@@ -19,6 +19,8 @@
     "verify:install": "npm run build:server && node scripts/verify-fresh-install.mjs",
     "dev:verify": "node scripts/dev-verify.mjs",
     "dev:stop": "node scripts/dev-verify.mjs --stop",
+    "bench": "node bench/run.mjs",
+    "bench:report": "node bench/report.mjs",
     "start": "node server/dist/index.js",
     "dev:server": "npm run dev -w server"
   }

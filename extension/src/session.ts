@@ -38,6 +38,9 @@ interface TabState {
   // "no network activity for N ms" check rather than "inflight==0", so persistent long-poll
   // / SSE / websocket connections on the page do not block stabilization.
   lastNetworkAt: number;
+  // Start times of the latest requests, so callers can tell a page that talks
+  // to the network all the time (polling, trackers) from one that just reacted.
+  requestTimes: number[];
   lastIdleResolvers: Array<() => void>;
   idleTimer?: any;
 }
@@ -52,6 +55,7 @@ function ensureTab(tabId: number): TabState {
       network: [],
       inflight: 0,
       lastNetworkAt: 0,
+      requestTimes: [],
       lastIdleResolvers: [],
     };
     tabs.set(tabId, s);
@@ -139,6 +143,7 @@ function handleCdpEvent(s: TabState, _tabId: number, method: string, p: any) {
     }
     case "Network.requestWillBeSent": {
       bumpInflight(s, +1);
+      push(s.requestTimes, Date.now(), 40);
       const r: NetworkEntry = {
         requestId: p.requestId,
         url: p.request.url,
