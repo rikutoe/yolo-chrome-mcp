@@ -127,7 +127,7 @@ export function pageRead(prefix: string): boolean {
     if (label) {
       const same: Element[] = [];
       for (const cand of interactives()) {
-        if (`${kindOf(cand)} ${norm(nameOf(cand))}` === label) same.push(cand);
+        if (`${kindOf(cand)} ${clip(norm(nameOf(cand)), 120)}` === label) same.push(cand);
         if (same.length > 1) break;
       }
       if (same.length === 1 && !label.endsWith(" ")) return same[0];
@@ -197,9 +197,9 @@ export function pageRead(prefix: string): boolean {
     const kind = kindOf(el);
     const name = norm(nameOf(el));
     const ref = refOf(el);
-    state.labels.set(state.ids.get(el)!, `${kind} ${name}`);
+    state.labels.set(state.ids.get(el)!, `${kind} ${clip(name, 120)}`);
     let line = `${ref} ${kind} "${clip(name, 80)}"`;
-    if (el.tagName === "A" && !norm(nameOf(el))) line += ` ${clip(String(e.getAttribute("href") ?? ""), 60)}`;
+    if (el.tagName === "A" && !name) line += ` ${clip(String(e.getAttribute("href") ?? ""), 60)}`;
     if (el.tagName === "SELECT") {
       const opts = Array.from((e as HTMLSelectElement).options);
       const cur = Array.from((e as HTMLSelectElement).selectedOptions).map((o) => norm(o.text)).join(", ");
@@ -455,6 +455,15 @@ export function pageRead(prefix: string): boolean {
     // Unasked-for page dumps keep links short; `read` lists them all.
     const { items, omitted } = budget(changed, a.max ?? 60, 30);
     state.sent = current;
+    // Re-rendering pages mint new refs forever; forget the ones whose element is gone.
+    if (state.els.size > 4000) {
+      for (const [id, ref] of state.els) {
+        if (!ref.deref()?.isConnected) {
+          state.els.delete(id);
+          state.labels.delete(id);
+        }
+      }
+    }
 
     const out = items.filter((i, idx) => !i.heading || (items[idx + 1] && !items[idx + 1].heading));
     // A text line that only repeats an element listed just below adds nothing.

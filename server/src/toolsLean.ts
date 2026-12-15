@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ToolDef } from "./tools.js";
+import { tools as classicTools, type ToolDef } from "./tools.js";
 
 // Lean tool surface. Two tools carry almost every task: `read` (what is on the
 // page) and `act` (do several things, get back what changed). Descriptions are
@@ -39,6 +39,12 @@ Targets are a ref from the latest result (e12) or the element's visible text. If
 Use screenshot only when text is not enough. The remaining tools are for debugging a page.
 If a tool reports the extension is not connected, ask the user to enable 'yolo-chrome-mcp' in chrome://extensions.
 `.trim();
+
+function fromClassic(name: string, description: string): ToolDef {
+  const tool = classicTools.find((t) => t.name === name);
+  if (!tool) throw new Error(`no classic tool named ${name}`);
+  return { ...tool, description };
+}
 
 function formatTabs(tabs: any): string {
   if (!Array.isArray(tabs)) return JSON.stringify(tabs);
@@ -84,81 +90,14 @@ export const leanTools: ToolDef[] = [
     inputSchema: z.object({ tabId, steps: z.array(step).min(1).max(50) }),
     handler: (b, i) => b.call("act", i, 120000),
   },
-  {
-    name: "screenshot",
-    description: "JPEG screenshot of the tab's viewport (fullPage for the whole page). Only when text is not enough.",
-    inputSchema: z.object({
-      tabId,
-      fullPage: z.boolean().optional().default(false),
-      format: z.enum(["png", "jpeg"]).optional().default("jpeg"),
-      quality: z.number().int().min(1).max(100).optional().default(60),
-    }),
-    handler: (b, i) => b.call("screenshot", i, 30000),
-  },
-  {
-    name: "evalJs",
-    description: "Evaluate a JavaScript expression in the page and return its JSON value. Last resort.",
-    inputSchema: z.object({ tabId, expression: z.string(), awaitPromise: z.boolean().optional().default(true) }),
-    handler: (b, i) => b.call("evalJs", i, 30000),
-  },
-  {
-    name: "getConsoleLogs",
-    description: "Debug: recent console entries. Default: last 20 errors.",
-    inputSchema: z.object({
-      tabId,
-      level: z.enum(["log", "info", "warning", "error", "all"]).optional().default("error"),
-      since: z.number().optional(),
-      limit: z.number().int().min(1).max(500).optional().default(20),
-    }),
-    handler: (b, i) => b.call("getConsoleLogs", i),
-  },
-  {
-    name: "getNetworkActivity",
-    description: "Debug: recent requests (url, method, status, duration, size, requestId). Default: last 20 failures.",
-    inputSchema: z.object({
-      tabId,
-      failedOnly: z.boolean().optional().default(true),
-      since: z.number().optional(),
-      limit: z.number().int().min(1).max(500).optional().default(20),
-    }),
-    handler: (b, i) => b.call("getNetworkActivity", i),
-  },
-  {
-    name: "getNetworkRequest",
-    description: "Debug: one request's headers and bodies.",
-    inputSchema: z.object({ tabId, requestId: z.string() }),
-    handler: (b, i) => b.call("getNetworkRequest", i, 30000),
-  },
-  {
-    name: "getStorage",
-    description: "Debug: cookies / localStorage / sessionStorage of the tab.",
-    inputSchema: z.object({
-      tabId,
-      types: z.array(z.enum(["cookie", "localStorage", "sessionStorage"])).min(1).default(["cookie"]),
-    }),
-    handler: (b, i) => b.call("getStorage", i),
-  },
-  {
-    name: "getSourceAt",
-    description: "Debug: JS source around (url, line), sourcemap-resolved.",
-    inputSchema: z.object({
-      tabId,
-      url: z.string(),
-      line: z.number().int().min(0),
-      range: z.number().int().min(1).max(100).optional().default(10),
-    }),
-    handler: (b, i) => b.call("getSourceAt", i, 30000),
-  },
-  {
-    name: "setSafetyMode",
-    description: "Confirmation overlay: 'always', 'dangerous-only' (default: money, account deletion, passwords, cards) or 'off'.",
-    inputSchema: z.object({ mode: z.enum(["always", "dangerous-only", "off"]) }),
-    handler: (b, i) => b.call("setSafetyMode", i),
-  },
-  {
-    name: "reloadSelf",
-    description: "Reload the extension after rebuilding it. Call once; the connection drops briefly.",
-    inputSchema: z.object({}),
-    handler: (b) => b.call("reloadSelf", {}, 5000),
-  },
+  // Same schemas and handlers as the classic set; only the wording is shorter.
+  fromClassic("screenshot", "JPEG screenshot of the tab's viewport (fullPage for the whole page). Only when text is not enough."),
+  fromClassic("evalJs", "Evaluate a JavaScript expression in the page and return its JSON value. Last resort."),
+  fromClassic("getConsoleLogs", "Debug: recent console entries. Default: last 20 errors."),
+  fromClassic("getNetworkActivity", "Debug: recent requests (url, method, status, duration, size, requestId). Default: last 20 failures."),
+  fromClassic("getNetworkRequest", "Debug: one request's headers and bodies."),
+  fromClassic("getStorage", "Debug: cookies / localStorage / sessionStorage of the tab."),
+  fromClassic("getSourceAt", "Debug: JS source around (url, line), sourcemap-resolved."),
+  fromClassic("setSafetyMode", "Confirmation overlay: 'always', 'dangerous-only' (default: money, account deletion, passwords, cards) or 'off'."),
+  fromClassic("reloadSelf", "Reload the extension after rebuilding it. Call once; the connection drops briefly."),
 ];

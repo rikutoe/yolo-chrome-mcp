@@ -686,8 +686,6 @@ export async function click({
     const openedTabId = await openInBackground(tabId, url);
     return { ok: true, openedTabId, url, note: "link opens a new tab; opened it in the background" };
   };
-  const viaNode = await openQuietly(await newTabHrefOf(tabId, n.backendNodeId));
-  if (viaNode) return viaNode;
   // Pressing a control that opens operating-system UI raises Chrome's window
   // over the user's other apps, and that UI cannot be driven from here.
   const pressAt = async (x: number, y: number) => {
@@ -713,6 +711,9 @@ export async function click({
   // but we still scrollIntoView so the framework's click handler sees a reasonable
   // layout state (matches what the "events" path does).
   if (strategy === "native") {
+    // No press point here, so ask the node itself.
+    const viaNode = await openQuietly(await newTabHrefOf(tabId, n.backendNodeId));
+    if (viaNode) return viaNode;
     if (!n.inViewport) await scrollIntoView(tabId, n.backendNodeId);
     await nativeClick(tabId, n.backendNodeId);
     return { ok: true, strategy };
@@ -1028,7 +1029,7 @@ async function scrollIntoView(tabId: number, backendNodeId: number) {
   }
 }
 
-async function dispatchClick(tabId: number, x: number, y: number) {
+export async function dispatchClick(tabId: number, x: number, y: number) {
   // Two events only (press + release). Prepending mouseMoved caused a hard ~5s stall
   // per click via chrome.debugger regardless of params or page heaviness — see
   // PROJECT.md D18 + docs/tasks/web-component-click-reliability.md. Polymer/lit

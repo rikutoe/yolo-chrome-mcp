@@ -5,14 +5,11 @@
 // look at the result.
 import * as cdp from "../cdp.js";
 import { ensureAttached, getState, waitForIdle } from "../session.js";
-import { confirmIfRisky } from "../handlers.js";
+import { confirmIfRisky, dispatchClick } from "../handlers.js";
 import { looksRiskyLabel } from "../safety.js";
 import { pageAgent } from "./pageAgent.js";
 import { pageRead } from "./pageRead.js";
 import { openInBackground } from "../newTab.js";
-
-// Flip on to see where an act call spends its time.
-const TIMING = false;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -73,6 +70,8 @@ interface Baseline {
   netNoisy: boolean;
   // A spinner or "loading" marker was already showing: it is decoration.
   busy: boolean;
+  // The tab is not on screen: real key events will not reach it.
+  hidden: boolean;
 }
 
 async function baseline(tabId: number): Promise<Baseline> {
@@ -83,12 +82,13 @@ async function baseline(tabId: number): Promise<Baseline> {
   return {
     domNoisy: (pulse?.lastSecond ?? 0) >= 4,
     busy: !!pulse?.busy,
+    hidden: !!pulse?.hidden,
     // Mid-traffic right now (streams and sockets count), or a steady drip of requests.
     netNoisy: (!!net?.lastNetworkAt && now - net.lastNetworkAt < 300) || requests.filter((t) => now - t < 1500).length >= 3,
   };
 }
 
-const CALM: Baseline = { domNoisy: false, netNoisy: false, busy: false };
+const CALM: Baseline = { domNoisy: false, netNoisy: false, busy: false, hidden: false };
 
 // Wait for the DOM to stop changing: quiet for `quiet` ms with nothing on
 // screen saying "busy", or `max` ms.
@@ -146,9 +146,7 @@ async function stabilize(tabId: number, base: Baseline = CALM, full = true) {
 
 async function trustedClick(tabId: number, x: number, y: number) {
   await ensureAttached(tabId);
-  const base = { x, y, button: "left", clickCount: 1 };
-  await cdp.send(tabId, "Input.dispatchMouseEvent", { ...base, type: "mousePressed", buttons: 1 });
-  await cdp.send(tabId, "Input.dispatchMouseEvent", { ...base, type: "mouseReleased", buttons: 0 });
+  await dispatchClick(tabId, x, y);
 }
 
 const KEYS: Record<string, { key: string; code: string; vk: number; text?: string }> = {
@@ -170,7 +168,7 @@ const KEYS: Record<string, { key: string; code: string; vk: number; text?: strin
 
 const MODIFIERS: Record<string, number> = { alt: 1, option: 1, control: 2, ctrl: 2, meta: 4, cmd: 4, command: 4, shift: 8 };
 
-async function pressKey(tabId: number, combo: string) {
+async function pressKey(tabId: number, combo: string, hidden: boolean) {
   await ensureAttached(tabId);
   // "Control+a", "Shift+Tab": modifiers, then one key.
   const parts = combo.length > 1 ? combo.split("+").map((p) => p.trim()).filter(Boolean) : [combo];
@@ -182,7 +180,6 @@ async function pressKey(tabId: number, combo: string) {
     modifiers |= bit;
   }
   // Real key events only reach the tab that is on screen in its window.
-  const hidden = !!(await page(tabId, "pulse").catch(() => null))?.hidden;
   if (hidden) {
     const named = KEYS[name.toLowerCase().replace(/[\s_-]/g, "")];
     if (!named && [...name].length !== 1) throw new Error(`unknown key "${name}". Known: ${Object.values(KEYS).map((v) => v.code).join(", ")}`);
@@ -278,14 +275,14 @@ async function runStep(tabId: number, step: Step, base: Baseline): Promise<{ lin
       }
       await ensureAttached(tabId);
       if (text) await cdp.send(tabId, "Input.insertText", { text });
-      else await pressKey(tabId, "Delete");
+      else await pressKey(tabId, "Delete", base.hidden);
       const v = await page(tabId, "verify", { ref: f.ref, value: text });
       if (v?.actual !== undefined) actual = ` — field now holds ${quote(v.actual)}`;
     }
     return { line: `set ${f.ref} ${quote(f.name)}${actual}${f.note ? ` (${f.note})` : ""}`, settle: false };
   }
   if (step.press !== undefined) {
-    await pressKey(tabId, step.press);
+    await pressKey(tabId, step.press, base.hidden);
     return { line: `press ${step.press}`, settle: true };
   }
   if (step.wait !== undefined) {
@@ -330,8 +327,8 @@ export async function act({ tabId, steps }: { tabId: number; steps: Step[] }): P
   let settled = true;
   for (let i = 0; i < steps.length; i++) {
     try {
-      const t0 = Date.now();
       const step = normalize(steps[i]);
+      const last = i === steps.length - 1;
       const hasAction = ACTIONS.some((k) => step[k] !== undefined);
       // {click: x, wait: 1} means "click, then give it a moment".
       const r = await runStep(tabId, hasAction ? { ...step, wait: undefined } : step, base);
@@ -340,10 +337,11 @@ export async function act({ tabId, steps }: { tabId: number; steps: Step[] }): P
         r.settle = false;
         await runStep(tabId, { wait: step.wait }, base);
       }
-      const t1 = Date.now();
-      settled = !r.settle;
-      if (r.settle) await stabilize(tabId, base, i === steps.length - 1);
-      log.push(`${i + 1} ok ${r.line}` + (TIMING ? ` [step ${t1 - t0}ms, settle ${Date.now() - t1}ms, base ${JSON.stringify(base)}]` : ""));
+      if (r.settle) await stabilize(tabId, base, last);
+      // Only a full wait counts; a step cut short by a failure after it still
+      // gets one below.
+      settled = !r.settle || last;
+      log.push(`${i + 1} ok ${r.line}`);
     } catch (e: any) {
       log.push(`${i + 1} FAILED ${JSON.stringify(steps[i])}: ${e?.message ?? e}`);
       const skipped = steps.length - i - 1;
@@ -359,9 +357,7 @@ export async function act({ tabId, steps }: { tabId: number; steps: Step[] }): P
     if (!log.some((l) => l.includes(`as tab ${t.id} `))) log.push(`the page opened new tab ${t.id}: ${t.pendingUrl ?? t.url}`);
   }
 
-  const tc = Date.now();
   const changes = await pageWhenReady(tabId, "changes", {});
-  if (TIMING) log.push(`[changes ${Date.now() - tc}ms]`);
   return `${log.join("\n")}\n${typeof changes === "string" ? changes : JSON.stringify(changes)}`;
 }
 

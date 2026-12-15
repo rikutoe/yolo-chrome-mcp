@@ -43,6 +43,9 @@ interface TabState {
   requestTimes: number[];
   lastIdleResolvers: Array<() => void>;
   idleTimer?: any;
+  // The debugger is attached and its domains are enabled. The state object is
+  // dropped when the debugger detaches, so this never outlives the attachment.
+  ready?: boolean;
 }
 
 const tabs = new Map<number, TabState>();
@@ -218,6 +221,7 @@ function scheduleIdle(s: TabState) {
 export async function ensureAttached(tabId: number): Promise<TabState> {
   installGlobalListener();
   const s = ensureTab(tabId);
+  if (s.ready) return s;
   await cdp.attach(tabId);
   // Enable domains we care about. These are idempotent at CDP level.
   await Promise.all([
@@ -228,6 +232,7 @@ export async function ensureAttached(tabId: number): Promise<TabState> {
     cdp.send(tabId, "DOM.enable"),
     cdp.send(tabId, "Accessibility.enable").catch(() => undefined),
   ]);
+  s.ready = true;
   return s;
 }
 
