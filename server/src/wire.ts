@@ -21,6 +21,8 @@ export interface HelloMessage {
   label: string;
   /** When true, this profile is pinned: it refuses to be taken over by focus. */
   pin?: boolean;
+  /** True when this extension build has the lean handlers (read / act / openTab). */
+  lean?: boolean;
 }
 
 // Sent by the server to an extension whose connection is being taken over by
@@ -43,6 +45,8 @@ export interface PinMessage {
 export interface LabelMessage {
   type: "label";
   label: string;
+  /** Whether the connected extension has the lean handlers; null when none is connected. */
+  lean?: boolean | null;
 }
 
 export type WireMessage =

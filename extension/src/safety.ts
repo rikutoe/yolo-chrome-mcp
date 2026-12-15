@@ -15,6 +15,15 @@ const DESTRUCTIVE_LABEL_PATTERNS = [
   /\b(delete account|close account|deactivate|terminate account|permanently delete)\b/i,
 ];
 
+// True when a control's visible label alone marks it as money movement or
+// account destruction.
+export function looksRiskyLabel(label: string): boolean {
+  return (
+    MONEY_LABEL_PATTERNS.some((re) => re.test(label)) ||
+    DESTRUCTIVE_LABEL_PATTERNS.some((re) => re.test(label))
+  );
+}
+
 // Returns true if the action looks risky.
 export async function classifyAction(
   tabId: number,

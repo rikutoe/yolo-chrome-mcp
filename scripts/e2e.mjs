@@ -17,8 +17,10 @@ import path from "node:path";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverEntry = path.join(__dirname, "../server/dist/index.js");
 
+// This suite covers the classic tool surface; scripts/e2e-lean.mjs covers read / act.
 const child = spawn("node", [serverEntry], {
   stdio: ["pipe", "pipe", "pipe"],
+  env: { ...process.env, YOLO_TOOLSET: "classic" },
 });
 
 let buf = "";

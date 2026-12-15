@@ -21,7 +21,8 @@ const extensionDir = path.join(root, "extension");
 const devDist = path.join(extensionDir, "dist-dev");
 const serverEntry = path.join(root, "server/dist/index.js");
 const wsPort = String(process.env.YOLO_DEV_WS_PORT ?? 8775);
-const serverEnv = { YOLO_WS_PORT: wsPort };
+// The verifier and scripts/e2e.mjs drive the classic tool names.
+const serverEnv = { YOLO_WS_PORT: wsPort, YOLO_TOOLSET: "classic" };
 
 if (process.argv.includes("--stop")) {
   console.log((await stopDevChrome()) ? "dev Chrome stopped" : "dev Chrome was not running");
@@ -99,6 +100,11 @@ try {
       env: { ...process.env, ...serverEnv },
     });
     exitCode = e2e.status ?? 1;
+    const lean = spawnSync("node", [path.join(root, "scripts/e2e-lean.mjs")], {
+      stdio: "inherit",
+      env: { ...process.env, YOLO_WS_PORT: wsPort },
+    });
+    exitCode ||= lean.status ?? 1;
   }
 } catch (e) {
   console.error(`✗ ${e.message}`);

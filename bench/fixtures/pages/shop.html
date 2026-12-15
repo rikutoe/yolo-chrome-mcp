@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kumo Supply</title>
+<link rel="stylesheet" href="/static/base.css">
+<style>
+  .toolbar { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; align-items: end; margin: 16px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+  .product-card { background: #fff; border: 1px solid #dfe2e8; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+  .product-card .thumb { height: 140px; }
+  .product-card .body { padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+  .product-card a { font-weight: 600; color: #1f2430; text-decoration: none; }
+  .product-card a:hover { text-decoration: underline; }
+  .price { font-weight: 700; }
+  .results-meta { margin: 8px 0 12px; color: #6b7280; }
+  .load-more { display: flex; justify-content: center; margin: 20px 0; }
+  .detail { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 16px; }
+  .detail .thumb { height: 380px; border-radius: 8px; }
+  .detail .price { font-size: 24px; margin: 8px 0 16px; }
+  .skeleton { background: linear-gradient(90deg, #eceef2 25%, #f6f7f9 50%, #eceef2 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; border-radius: 6px; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+  .sk-line { height: 18px; margin: 10px 0; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid #c4c9d4; border-radius: 6px; overflow: hidden; }
+  .stepper button { width: 34px; height: 34px; border: 0; background: #f2f4f7; font-size: 18px; cursor: pointer; }
+  .stepper output { min-width: 40px; text-align: center; font-weight: 600; }
+  .crumbs { margin-top: 16px; color: #6b7280; font-size: 14px; }
+  table.cart { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #dfe2e8; }
+  table.cart th, table.cart td { padding: 10px 12px; border-bottom: 1px solid #eceef2; text-align: left; vertical-align: middle; }
+  .linkish { background: none; border: 0; color: #2457c5; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
+  .cart-bottom, .checkout { display: grid; grid-template-columns: 1fr 360px; gap: 24px; margin-top: 20px; }
+  .totals { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; }
+  .totals dd { margin: 0; text-align: right; }
+  .totals .grand { font-weight: 700; font-size: 18px; border-top: 1px solid #dfe2e8; padding-top: 6px; }
+  .coupon-row { display: flex; gap: 8px; }
+  #toast { position: fixed; right: 24px; bottom: 24px; background: #1f2430; color: #fff; padding: 12px 16px; border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.2); z-index: 60; }
+  .order-lines { list-style: none; padding: 0; margin: 0 0 12px; }
+  .order-lines li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; font-size: 14px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a href="/shop" class="brand" data-link>Kumo Supply</a>
+  <nav aria-label="Main">
+    <a href="/shop" data-link>All products</a>
+    <a href="/shop/cart" data-link id="cart-link">Cart (<span id="cart-count">0</span>)</a>
+  </nav>
+</header>
+<main id="app" class="container"></main>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script id="shop-config" type="application/json"><!--SHOP_CONFIG--></script>
+<script type="module" src="/static/shop.js"></script>
+</body>
+</html>

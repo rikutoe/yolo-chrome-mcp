@@ -1,6 +1,6 @@
 {
   "name": "yolo-chrome-mcp-monorepo",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -9,7 +9,7 @@
     "shared"
   ],
   "scripts": {
-    "test": "node scripts/reconnect.test.mjs && node scripts/cws-publish.test.mjs",
+    "test": "node scripts/reconnect.test.mjs && node scripts/cws-publish.test.mjs && node scripts/toolset-fallback.test.mjs",
     "build": "npm run build -w shared && npm run build -w server && npm run build -w extension",
     "build:server": "npm run build -w server",
     "build:extension": "npm run build -w extension",
@@ -19,6 +19,8 @@
     "verify:install": "npm run build:server && node scripts/verify-fresh-install.mjs",
     "dev:verify": "node scripts/dev-verify.mjs",
     "dev:stop": "node scripts/dev-verify.mjs --stop",
+    "bench": "node bench/run.mjs",
+    "bench:report": "node bench/report.mjs",
     "start": "node server/dist/index.js",
     "dev:server": "npm run dev -w server"
   }

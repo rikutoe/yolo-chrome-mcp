@@ -38,8 +38,14 @@ interface TabState {
   // "no network activity for N ms" check rather than "inflight==0", so persistent long-poll
   // / SSE / websocket connections on the page do not block stabilization.
   lastNetworkAt: number;
+  // Start times of the latest requests, so callers can tell a page that talks
+  // to the network all the time (polling, trackers) from one that just reacted.
+  requestTimes: number[];
   lastIdleResolvers: Array<() => void>;
   idleTimer?: any;
+  // The debugger is attached and its domains are enabled. The state object is
+  // dropped when the debugger detaches, so this never outlives the attachment.
+  ready?: boolean;
 }
 
 const tabs = new Map<number, TabState>();
@@ -52,6 +58,7 @@ function ensureTab(tabId: number): TabState {
       network: [],
       inflight: 0,
       lastNetworkAt: 0,
+      requestTimes: [],
       lastIdleResolvers: [],
     };
     tabs.set(tabId, s);
@@ -139,6 +146,7 @@ function handleCdpEvent(s: TabState, _tabId: number, method: string, p: any) {
     }
     case "Network.requestWillBeSent": {
       bumpInflight(s, +1);
+      push(s.requestTimes, Date.now(), 40);
       const r: NetworkEntry = {
         requestId: p.requestId,
         url: p.request.url,
@@ -213,6 +221,7 @@ function scheduleIdle(s: TabState) {
 export async function ensureAttached(tabId: number): Promise<TabState> {
   installGlobalListener();
   const s = ensureTab(tabId);
+  if (s.ready) return s;
   await cdp.attach(tabId);
   // Enable domains we care about. These are idempotent at CDP level.
   await Promise.all([
@@ -223,6 +232,7 @@ export async function ensureAttached(tabId: number): Promise<TabState> {
     cdp.send(tabId, "DOM.enable"),
     cdp.send(tabId, "Accessibility.enable").catch(() => undefined),
   ]);
+  s.ready = true;
   return s;
 }
 

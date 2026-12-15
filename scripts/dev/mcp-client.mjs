@@ -51,5 +51,7 @@ export async function startMcpServer(serverEntry, env) {
     }
   }
 
-  return { callTool, stop: () => child.kill() };
+  const listTools = async () => (await rpc("tools/list", {})).result?.tools ?? [];
+
+  return { callTool, listTools, stop: () => child.kill() };
 }

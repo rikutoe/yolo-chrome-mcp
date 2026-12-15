@@ -1,5 +1,6 @@
 import type { RpcResponse } from "./wire.js";
 import * as h from "./handlers.js";
+import * as lean from "./lean/act.js";
 import { ReconnectScheduler } from "./reconnect.js";
 import { BUILD_ID, WS_PORT } from "./buildInfo.js";
 
@@ -39,6 +40,9 @@ const handlers: Record<string, (params: any) => Promise<any>> = {
   waitForStable: (p) => h.waitForStable(p),
   setSafetyMode: (p) => h.setSafetyMode(p),
   reloadSelf: () => h.reloadSelf(),
+  read: (p) => lean.read(p),
+  act: (p) => lean.act(p),
+  openTab: (p) => lean.openTab(p),
 };
 
 function connect(userInitiated = false) {
@@ -166,7 +170,7 @@ async function getAccountEmail(): Promise<string> {
 async function sendHello() {
   const label = await getAccountEmail();
   try {
-    socket?.send(JSON.stringify({ type: "hello", label, pin: pinned }));
+    socket?.send(JSON.stringify({ type: "hello", label, pin: pinned, lean: true }));
   } catch {}
 }
 

@@ -3,6 +3,7 @@ import { ensureAttached, getState, waitForIdle } from "./session.js";
 import { DEFAULTS } from "./wire.js";
 import { classifyAction, type SafetyDecision } from "./safety.js";
 import { promptInTab } from "./overlayBridge.js";
+import { inspectPoint, newTabHrefOf, openInBackground } from "./newTab.js";
 
 let safetyMode: "always" | "dangerous-only" | "off" = "dangerous-only";
 
@@ -678,10 +679,41 @@ export async function click({
   });
   if (decision === "denied") return { ok: false, reason: "user-denied" };
 
+  // A link that opens a new tab would pull Chrome in front of the app the user
+  // is working in; such links are opened as a background tab instead.
+  const openQuietly = async (url: string | null) => {
+    if (!url) return null;
+    const openedTabId = await openInBackground(tabId, url);
+    return { ok: true, openedTabId, url, note: "link opens a new tab; opened it in the background" };
+  };
+  // Pressing a control that opens operating-system UI raises Chrome's window
+  // over the user's other apps, and that UI cannot be driven from here.
+  const pressAt = async (x: number, y: number) => {
+    const at = await inspectPoint(tabId, x, y);
+    const quiet = await openQuietly(at.newTabUrl);
+    if (quiet) return quiet;
+    if (at.nativeUi) {
+      await cdp.send(tabId, "DOM.focus", { backendNodeId: n.backendNodeId }).catch(() => {});
+      return {
+        ok: true,
+        focused: true,
+        note:
+          at.nativeUi === "select"
+            ? "native <select>: its popup is operating-system UI and was not opened. Set the value with evalJs (el.value = ...; el.dispatchEvent(new Event('change', {bubbles: true})))."
+            : `native ${at.nativeUi} picker was not opened: it is operating-system UI that cannot be driven from here.`,
+      };
+    }
+    await dispatchClick(tabId, x, y);
+    return null;
+  };
+
   // "native" strategy: element.click() via Runtime.callFunctionOn. Doesn't need bounds,
   // but we still scrollIntoView so the framework's click handler sees a reasonable
   // layout state (matches what the "events" path does).
   if (strategy === "native") {
+    // No press point here, so ask the node itself.
+    const viaNode = await openQuietly(await newTabHrefOf(tabId, n.backendNodeId));
+    if (viaNode) return viaNode;
     if (!n.inViewport) await scrollIntoView(tabId, n.backendNodeId);
     await nativeClick(tabId, n.backendNodeId);
     return { ok: true, strategy };
@@ -693,7 +725,8 @@ export async function click({
   if (n.inViewport && n.bounds) {
     const cx = n.bounds.x + n.bounds.width / 2;
     const cy = n.bounds.y + n.bounds.height / 2;
-    await dispatchClick(tabId, cx, cy);
+    const handled = await pressAt(cx, cy);
+    if (handled) return handled;
     if (strategy === "events+native") await nativeClick(tabId, n.backendNodeId);
     return { ok: true, x: cx, y: cy, strategy };
   }
@@ -703,7 +736,8 @@ export async function click({
   const [x1, y1, x2, , , y3] = box.model.border as number[];
   const cx = (x1 + x2) / 2;
   const cy = (y1 + y3) / 2;
-  await dispatchClick(tabId, cx, cy);
+  const handled = await pressAt(cx, cy);
+  if (handled) return handled;
   if (strategy === "events+native") await nativeClick(tabId, n.backendNodeId);
   // Refresh cache so a follow-up click on the same node hits the fast path.
   n.bounds = {
@@ -995,7 +1029,7 @@ async function scrollIntoView(tabId: number, backendNodeId: number) {
   }
 }
 
-async function dispatchClick(tabId: number, x: number, y: number) {
+export async function dispatchClick(tabId: number, x: number, y: number) {
   // Two events only (press + release). Prepending mouseMoved caused a hard ~5s stall
   // per click via chrome.debugger regardless of params or page heaviness — see
   // PROJECT.md D18 + docs/tasks/web-component-click-reliability.md. Polymer/lit
@@ -1038,6 +1072,20 @@ async function nativeClick(tabId: number, backendNodeId: number) {
     // Free the Runtime object handle so the renderer can GC the node reference.
     await cdp.send(tabId, "Runtime.releaseObject", { objectId }).catch(() => {});
   }
+}
+
+// For callers that already know whether the action is risky (the lean tools
+// classify from what the page script reports). Returns false when the user
+// declines.
+export async function confirmIfRisky(
+  tabId: number,
+  action: string,
+  details: any,
+  risky: boolean
+): Promise<boolean> {
+  if (safetyMode === "off") return true;
+  if (safetyMode === "dangerous-only" && !risky) return true;
+  return promptInTab(tabId, action, details);
 }
 
 async function maybeConfirm(
